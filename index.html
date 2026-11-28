@@ -102,6 +102,7 @@ ul.list li button{flex:0 0 auto;padding:6px 12px;font-size:.88rem}
   <div class="tabs" role="tablist">
     <button role="tab" id="tab-make" aria-selected="true">Wow in 60</button>
     <button role="tab" id="tab-kids" aria-selected="false">Giggle Garden</button>
+    <button role="tab" id="tab-stories" aria-selected="false">Stories</button>
     <button role="tab" id="tab-setup" aria-selected="false">Setup</button>
   </div>
 
@@ -200,6 +201,60 @@ ul.list li button{flex:0 0 auto;padding:6px 12px;font-size:.88rem}
       <summary>Token permission needed for saving defaults</summary>
       <p>Saving the daily default stores three settings in your repo (KIDS_MUSIC, KIDS_MUSIC_TRACK and KIDS_MUSIC_LEVEL). Your GitHub token needs <b>Variables</b> set to Read and write, as well as Contents and Actions. If saving fails with 403, edit the token on GitHub and add that permission.</p>
     </details>
+  </section>
+  </div>
+
+  <!-- ================= STORIES (real creepy incidents) ================= -->
+  <div id="page-stories" hidden>
+  <section>
+    <h2>Weekly story</h2>
+    <p class="hint" style="margin:0 0 10px">A 4 to 6 minute video about a real, well-documented creepy incident, posted on the Wow in 60 channel every <b>Saturday at 9 pm</b> India time. Every name, date and place is fact-checked; legends and theories are labelled; sources go in the description.</p>
+    <p id="st-state" style="margin:0;font-weight:600">Status: tap "Check status".</p>
+    <div class="row">
+      <button id="st-on" class="primary">Turn on</button>
+      <button id="st-off">Turn off</button>
+      <button id="st-check">Check status</button>
+    </div>
+    <label for="st-voice" style="margin-top:16px">Narrator voice</label>
+    <select id="st-voice">
+      <option value="auto">Christopher (deep, American) - default</option>
+      <option value="guy">Guy (American)</option>
+      <option value="ryan">Ryan (British)</option>
+      <option value="thomas">Thomas (British)</option>
+      <option value="prabhat">Prabhat (Indian English)</option>
+    </select>
+    <label for="st-privacy">Weekly stories post as</label>
+    <select id="st-privacy">
+      <option value="public">Public</option>
+      <option value="unlisted">Unlisted (only people with the link)</option>
+      <option value="private">Private (only you, to check first)</option>
+    </select>
+    <div class="row"><button id="st-save">Save voice and posting choice</button></div>
+    <p class="result" id="st-res"></p>
+  </section>
+
+  <section>
+    <h2>Make a story now</h2>
+    <label for="st-incident">Real incident <span class="hint">(optional; leave empty and the agent chooses)</span></label>
+    <input id="st-incident" placeholder="For example: Kuldhara, or the Mary Celeste" autocomplete="off">
+    <label for="st-runprivacy">Post as</label>
+    <select id="st-runprivacy">
+      <option value="private">Private (only you, to check first)</option>
+      <option value="unlisted">Unlisted</option>
+      <option value="public">Public</option>
+    </select>
+    <div class="row">
+      <button id="st-queue">Save for next Saturday</button>
+      <button id="st-run" class="primary">Make it now</button>
+    </div>
+    <p class="hint" style="margin:10px 0 0">Making a story takes about 25 to 40 minutes. If the incident is not well documented, or is a recent crime or tragedy, the agent refuses it and posts nothing.</p>
+    <p class="result" id="st-mres"></p>
+  </section>
+
+  <section>
+    <h2>Latest stories and runs</h2>
+    <div class="row" style="margin-top:0"><button id="st-videos">Show latest stories</button><button id="st-runs">Show latest runs</button></div>
+    <div id="st-list"></div>
   </section>
   </div>
 
@@ -353,6 +408,8 @@ $("save").onclick = () => {
   renderStep();
   kidsLoaded = false;
   if (!$("page-kids").hidden) kidsOpen();
+  storiesLoaded = false;
+  if (!$("page-stories").hidden) storiesOpen();
 };
 
 async function gh(path, opt = {}) {
@@ -467,7 +524,7 @@ $("runs").onclick = async () => {
 
 /* ---------------- Tabs ---------------- */
 
-const TABS = ["make", "kids", "setup"];
+const TABS = ["make", "kids", "stories", "setup"];
 function showTab(which) {
   if (!TABS.includes(which)) which = "make";
   TABS.forEach(t => {
@@ -477,6 +534,7 @@ function showTab(which) {
   store("sp_tab", which);
   if (which === "setup") renderStep();
   if (which === "kids") kidsOpen();
+  if (which === "stories") storiesOpen();
 }
 TABS.forEach(t => $("tab-" + t).onclick = () => showTab(t));
 
@@ -776,6 +834,178 @@ function kidsOpen() {
   if (!kidsLoaded) { readConn(); if (repo && tok) loadTracks(); }
 }
 kidsRestore();
+
+/* ---------------- Stories (real creepy incidents) ---------------- */
+
+const STORY_WF = "stories.yml";
+const stRes = (msg, cls) => { const o = $("st-res"); o.className = "result " + (cls || ""); o.textContent = msg; };
+const stMres = (msg, cls) => { const o = $("st-mres"); o.className = "result " + (cls || ""); o.textContent = msg; };
+let storiesLoaded = false, storyPoll = null;
+
+async function stGetVar(n) {
+  try { return (await gh("/repos/" + repo + "/actions/variables/" + n)).value; }
+  catch (e) { if (e.status === 404) return ""; throw e; }
+}
+function showStoryState(on) {
+  $("st-state").textContent = on ? "Status: ON. A story posts every Saturday at 9 pm India time."
+                                 : "Status: OFF. No weekly story (you can still make one now below).";
+  $("st-state").className = on ? "ok" : "bad";
+}
+async function storiesCheck() {
+  readConn();
+  if (!repo || !tok) return stRes("Add your repository and token under GitHub connection first.", "bad");
+  try {
+    const on = (await stGetVar("STORIES_ENABLED")) === "on";
+    showStoryState(on);
+    $("st-voice").value = (await stGetVar("STORIES_VOICE")) || "auto";
+    $("st-privacy").value = (await stGetVar("STORIES_PRIVACY")) || "public";
+    storiesLoaded = true;
+    stRes("");
+  } catch (e) {
+    stRes("Could not check: " + e.message + (e.status === 403 ? "\nYour token needs Variables set to Read and write." : ""), "bad");
+  }
+}
+async function storiesSwitch(on) {
+  readConn();
+  if (!repo || !tok) return stRes("Add your repository and token under GitHub connection first.", "bad");
+  $("st-on").disabled = $("st-off").disabled = true;
+  try {
+    await setVar("STORIES_ENABLED", on ? "on" : "off");
+    showStoryState(on);
+    stRes(on ? "Turned on. The next story posts on Saturday at 9 pm India time." : "Turned off. No weekly stories until you turn it on again.", "ok");
+  } catch (e) {
+    stRes("Could not change it: " + e.message + (e.status === 403 ? "\nYour token needs Variables set to Read and write." : ""), "bad");
+  }
+  $("st-on").disabled = $("st-off").disabled = false;
+}
+$("st-on").onclick = () => storiesSwitch(true);
+$("st-off").onclick = () => storiesSwitch(false);
+$("st-check").onclick = storiesCheck;
+
+$("st-save").onclick = async () => {
+  readConn();
+  if (!repo || !tok) return stRes("Add your repository and token under GitHub connection first.", "bad");
+  $("st-save").disabled = true;
+  try {
+    await setVar("STORIES_VOICE", $("st-voice").value);
+    await setVar("STORIES_PRIVACY", $("st-privacy").value);
+    stRes("Saved. Weekly stories use " + $("st-voice").selectedOptions[0].text.split(" (")[0] +
+         " and post as " + $("st-privacy").value + ".", "ok");
+  } catch (e) {
+    stRes("Could not save: " + e.message + (e.status === 403 ? "\nYour token needs Variables set to Read and write." : ""), "bad");
+  }
+  $("st-save").disabled = false;
+};
+
+$("st-queue").onclick = async () => {
+  readConn();
+  const inc = $("st-incident").value.trim();
+  if (!repo || !tok) return stMres("Add your repository and token under GitHub connection first.", "bad");
+  if (!inc) return stMres("Type the incident first.", "bad");
+  $("st-queue").disabled = true;
+  try {
+    const branch = (await gh("/repos/" + repo)).default_branch;
+    let list = [], sha;
+    try {
+      const cur = await gh("/repos/" + repo + "/contents/stories/queue.json?ref=" + branch);
+      sha = cur.sha; list = JSON.parse(dec(cur.content) || "[]");
+    } catch (e) { if (e.status !== 404) throw e; }
+    list.push({ incident: inc });
+    const body = { message: "stories queue: " + inc.slice(0, 50), content: enc(JSON.stringify(list, null, 1)), branch };
+    if (sha) body.sha = sha;
+    await gh("/repos/" + repo + "/contents/stories/queue.json", { method: "PUT", body: JSON.stringify(body) });
+    stMres("Saved. " + list.length + " waiting. The next Saturday story will be about " + list[0].incident + ".", "ok");
+    $("st-incident").value = "";
+  } catch (e) { stMres("Could not save: " + e.message, "bad"); }
+  $("st-queue").disabled = false;
+};
+
+$("st-run").onclick = async () => {
+  readConn();
+  if (!repo || !tok) return stMres("Add your repository and token under GitHub connection first.", "bad");
+  $("st-run").disabled = true;
+  try {
+    const branch = (await gh("/repos/" + repo)).default_branch;
+    const inputs = { incident: $("st-incident").value.trim(), privacy: $("st-runprivacy").value, voice: $("st-voice").value };
+    const started = Date.now() - 60000;
+    await gh("/repos/" + repo + "/actions/workflows/" + STORY_WF + "/dispatches",
+      { method: "POST", body: JSON.stringify({ ref: branch, inputs }) });
+    stMres("Started. A story takes about 25 to 40 minutes. This page checks every minute; you can also close it.", "ok");
+    clearInterval(storyPoll);
+    let tries = 0;
+    const poll = async () => {
+      tries++;
+      try {
+        const r = await gh("/repos/" + repo + "/actions/workflows/" + STORY_WF + "/runs?per_page=1&event=workflow_dispatch");
+        const run = (r.workflow_runs || [])[0];
+        if (!run || new Date(run.created_at).getTime() < started) return;
+        if (run.status === "completed") {
+          clearInterval(storyPoll); $("st-run").disabled = false;
+          stMres(run.conclusion === "success"
+            ? "Done. Open \"Show latest stories\" to watch it. If you chose Private, make it public in YouTube Studio when you're happy."
+            : "The run stopped without posting. Tap \"Show latest runs\" and open it to read why (for example, the fact checker refused).",
+            run.conclusion === "success" ? "ok" : "bad");
+        } else {
+          stMres("Working on it (" + tries + " min so far). Research and fact-checking come first, then the film is made.");
+        }
+      } catch (e) {}
+      if (tries > 100) { clearInterval(storyPoll); $("st-run").disabled = false; }
+    };
+    storyPoll = setInterval(poll, 60000);
+  } catch (e) {
+    $("st-run").disabled = false;
+    stMres("Could not start: " + e.message + (e.status === 404
+      ? "\nstories.yml was not found in your youtube repo." : e.status === 403 ? "\nCheck that your token has Actions set to Read and write." : ""), "bad");
+  }
+};
+
+$("st-videos").onclick = async () => {
+  readConn();
+  const box = $("st-list");
+  if (!repo || !tok) { box.textContent = "Add your repository and token under GitHub connection first."; return; }
+  box.textContent = "Loading...";
+  try {
+    let list = [];
+    try { list = JSON.parse(dec((await gh("/repos/" + repo + "/contents/stories/performance.json")).content) || "[]"); }
+    catch (e) { if (e.status !== 404) throw e; }
+    box.innerHTML = "";
+    if (!list.length) { box.textContent = "No stories posted yet."; return; }
+    list.slice(-8).reverse().forEach(v => {
+      const d = document.createElement("div"); d.className = "run";
+      const a = document.createElement("a"); a.target = "_blank"; a.rel = "noopener";
+      a.href = "https://youtube.com/watch?v=" + encodeURIComponent(v.id || "");
+      a.textContent = v.title || v.incident || "Story";
+      const s = document.createElement("span"); s.className = "hint";
+      s.textContent = (v.minutes ? v.minutes.toFixed(1) + " min" : "") + (v.ts ? ", " + new Date(v.ts * 1000).toLocaleDateString() : "");
+      d.append(a, s); box.appendChild(d);
+    });
+  } catch (e) { box.textContent = "Could not load stories: " + e.message; }
+};
+
+$("st-runs").onclick = async () => {
+  readConn();
+  const box = $("st-list");
+  if (!repo || !tok) { box.textContent = "Add your repository and token under GitHub connection first."; return; }
+  box.textContent = "Loading...";
+  try {
+    const r = await gh("/repos/" + repo + "/actions/workflows/" + STORY_WF + "/runs?per_page=6");
+    box.innerHTML = "";
+    if (!r.workflow_runs.length) { box.textContent = "No runs yet."; return; }
+    r.workflow_runs.forEach(w => {
+      const d = document.createElement("div"); d.className = "run";
+      const state = w.status !== "completed" ? "Running" : (w.conclusion === "success" ? "Done" : w.conclusion === "skipped" ? "Skipped (off)" : "Failed");
+      const a = document.createElement("a"); a.href = w.html_url; a.target = "_blank"; a.rel = "noopener";
+      a.textContent = new Date(w.created_at).toLocaleString() + (w.event === "schedule" ? " (weekly)" : " (by you)");
+      const b = document.createElement("span");
+      b.textContent = state; b.className = state === "Done" ? "ok" : state === "Failed" ? "bad" : "";
+      d.append(a, b); box.appendChild(d);
+    });
+  } catch (e) { box.textContent = "Could not load runs: " + e.message + (e.status === 404 ? " (stories.yml not found yet)" : ""); }
+};
+
+function storiesOpen() {
+  if (!storiesLoaded) { readConn(); if (repo && tok) storiesCheck(); }
+}
 
 /* ---------------- Setup wizard ---------------- */
 
