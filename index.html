@@ -1016,7 +1016,7 @@ const CHANNELS = {
           workflows: ["daily.yml", "daily-short.yml"], agent: "wow60/agent.py", lang: false, workflowName: "Daily Short" }
 };
 const REDIRECT = "https://developers.google.com/oauthplayground";
-const SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly";
+const SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly";
 const APPNAME = "Shorts Agent";
 
 let step = parseInt(recall("sp_step", "0"), 10) || 0;
